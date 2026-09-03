@@ -41,3 +41,49 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #d1d5db;
 }
+
+/* ContentEditable placeholder matching Figma */
+[contenteditable]:empty:before {
+  content: attr(data-placeholder);
+  color: #9ca3af;
+  cursor: text;
+}
+
+/* Rich text formatting styling inside editor */
+.rich-editor blockquote {
+  border-left: 3px solid #00a854;
+  padding-left: 0.75rem;
+  font-style: italic;
+  color: #4b5563;
+  margin: 0.5rem 0;
+}
+
+.rich-editor ul {
+  list-style-type: disc !important;
+  padding-left: 1.5rem !important;
+  margin: 0.5rem 0 !important;
+}
+
+.rich-editor ol {
+  list-style-type: decimal !important;
+  padding-left: 1.5rem !important;
+  margin: 0.5rem 0 !important;
+}
+
+.rich-editor h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin: 0.5rem 0;
+}
+
+.rich-editor h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.4rem 0;
+}
+
+.rich-editor h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0.3rem 0;
+}

@@ -104,3 +104,16 @@ export async function getEmailDetail(req: Request, res: Response, next: NextFunc
     next(error);
   }
 }
+
+export async function deleteEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = req.params;
+    await emailService.deleteEmail(id);
+    res.status(200).json({
+      success: true,
+      message: 'Email deleted successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+}

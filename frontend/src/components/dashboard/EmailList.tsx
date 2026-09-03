@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Clock, Star } from 'lucide-react';
+import React from 'react';
+import { Clock, Star, Archive } from 'lucide-react';
 import { format } from 'date-fns';
 
 export interface EmailListItem {
@@ -17,24 +17,21 @@ export interface EmailListItem {
 
 interface EmailListProps {
   items: EmailListItem[];
-  currentTab: 'scheduled' | 'sent';
+  currentTab: 'scheduled' | 'sent' | 'archived';
   onSelectEmail: (email: EmailListItem) => void;
+  starredIds?: Set<string>;
+  onToggleStar?: (id: string, starred: boolean) => void;
   loading?: boolean;
 }
 
-export function EmailList({ items, currentTab, onSelectEmail, loading }: EmailListProps) {
-  const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
-
-  const toggleStar = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    setStarredIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
+export function EmailList({
+  items,
+  currentTab,
+  onSelectEmail,
+  starredIds = new Set(),
+  onToggleStar,
+  loading,
+}: EmailListProps) {
   // Format scheduled time badge e.g. "Tue 9:15:12 AM" matching Figma
   const formatScheduledTime = (dateStr: string) => {
     try {
@@ -43,6 +40,11 @@ export function EmailList({ items, currentTab, onSelectEmail, loading }: EmailLi
     } catch {
       return dateStr;
     }
+  };
+
+  const handleStarClick = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    onToggleStar?.(id, !starredIds.has(id));
   };
 
   if (loading && items.length === 0) {
@@ -64,15 +66,21 @@ export function EmailList({ items, currentTab, onSelectEmail, loading }: EmailLi
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center px-4">
         <div className="w-12 h-12 rounded-full bg-gray-50 flex items-center justify-center mb-3">
-          <Clock className="w-6 h-6 text-gray-400" />
+          {currentTab === 'archived' ? (
+            <Archive className="w-6 h-6 text-gray-400" />
+          ) : (
+            <Clock className="w-6 h-6 text-gray-400" />
+          )}
         </div>
         <h3 className="text-sm font-semibold text-gray-900 mb-1">
-          No {currentTab === 'scheduled' ? 'scheduled' : 'sent'} emails found
+          No {currentTab} emails found
         </h3>
         <p className="text-xs text-gray-400 max-w-sm">
           {currentTab === 'scheduled'
             ? 'Click Compose to schedule your first batch of outbound emails.'
-            : 'Emails will appear here once delivered by the BullMQ worker.'}
+            : currentTab === 'sent'
+            ? 'Emails will appear here once delivered by the BullMQ worker.'
+            : 'Emails archived from the preview page will appear here.'}
         </p>
       </div>
     );
@@ -105,9 +113,13 @@ export function EmailList({ items, currentTab, onSelectEmail, loading }: EmailLi
                     : formatScheduledTime(item.scheduledAt)}
                 </span>
               </div>
-            ) : (
+            ) : currentTab === 'sent' ? (
               <div className="shrink-0 flex items-center px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#4B5563] text-[11px] font-medium">
-                Sent
+                {item.status === 'FAILED' ? 'Failed' : 'Sent'}
+              </div>
+            ) : (
+              <div className="shrink-0 flex items-center px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-medium">
+                Archived
               </div>
             )}
 
@@ -123,7 +135,9 @@ export function EmailList({ items, currentTab, onSelectEmail, loading }: EmailLi
 
             {/* 4. Star Action Icon */}
             <button
-              onClick={(e) => toggleStar(e, item.id)}
+              type="button"
+              title={isStarred ? 'Unstar' : 'Star'}
+              onClick={(e) => handleStarClick(e, item.id)}
               className="shrink-0 p-1 text-gray-300 hover:text-amber-400 transition-colors cursor-pointer"
             >
               <Star

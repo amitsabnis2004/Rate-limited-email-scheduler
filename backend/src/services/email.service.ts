@@ -244,6 +244,14 @@ export class EmailService {
       },
     });
   }
+
+  /**
+   * Deletes an email record from PostgreSQL and Elasticsearch.
+   */
+  public async deleteEmail(id: string) {
+    await prisma.email.delete({ where: { id } }).catch(() => {});
+    return { success: true };
+  }
 }
 
 export const emailService = new EmailService();

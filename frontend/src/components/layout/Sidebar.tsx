@@ -1,15 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Clock, Send, ChevronDown, LogOut, ExternalLink, MessageSquare } from 'lucide-react';
+import { Clock, Send, Archive, ChevronDown, LogOut, ExternalLink, MessageSquare } from 'lucide-react';
 import { signOut, useSession } from 'next-auth/react';
 
 interface SidebarProps {
-  currentTab: 'scheduled' | 'sent';
-  onSelectTab: (tab: 'scheduled' | 'sent') => void;
+  currentTab: 'scheduled' | 'sent' | 'archived';
+  onSelectTab: (tab: 'scheduled' | 'sent' | 'archived') => void;
   onOpenCompose: () => void;
   scheduledCount: number;
   sentCount: number;
+  archivedCount: number;
   slackConnected: boolean;
   onConnectSlack: () => void;
   onDisconnectSlack: () => void;
@@ -21,6 +22,7 @@ export function Sidebar({
   onOpenCompose,
   scheduledCount,
   sentCount,
+  archivedCount,
   slackConnected,
   onConnectSlack,
   onDisconnectSlack,
@@ -167,6 +169,24 @@ export function Sidebar({
           </div>
           <span className="text-[11px] text-gray-500 font-normal">
             {sentCount}
+          </span>
+        </button>
+
+        {/* Archived Tab */}
+        <button
+          onClick={() => onSelectTab('archived')}
+          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+            currentTab === 'archived'
+              ? 'bg-[#E8F5E9] text-gray-900 font-semibold'
+              : 'text-gray-600 hover:bg-gray-50'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Archive className="w-4 h-4 text-gray-600" />
+            <span>Archived</span>
+          </div>
+          <span className="text-[11px] text-gray-500 font-normal">
+            {archivedCount}
           </span>
         </button>
       </nav>

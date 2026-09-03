@@ -1,24 +1,34 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Sidebar } from '../components/layout/Sidebar';
-import { SearchBar } from '../components/dashboard/SearchBar';
+import { SearchBar, EmailFilterOption } from '../components/dashboard/SearchBar';
 import { EmailList, EmailListItem } from '../components/dashboard/EmailList';
 import { ComposeModal } from '../components/compose/ComposeModal';
 import { EmailPreview } from '../components/dashboard/EmailPreview';
-import api from '../lib/api';
+import { Pagination } from '../components/dashboard/Pagination';
+import { apiClient as api } from '../lib/api';
 import { useSession } from 'next-auth/react';
 
 export default function DashboardPage() {
   const { data: session } = useSession();
 
-  const [currentTab, setCurrentTab] = useState<'scheduled' | 'sent'>('scheduled');
+  const [currentTab, setCurrentTab] = useState<'scheduled' | 'sent' | 'archived'>('scheduled');
   const [viewMode, setViewMode] = useState<'list' | 'compose' | 'preview'>('list');
   const [selectedEmail, setSelectedEmail] = useState<EmailListItem | null>(null);
 
   const [scheduledEmails, setScheduledEmails] = useState<EmailListItem[]>([]);
   const [sentEmails, setSentEmails] = useState<EmailListItem[]>([]);
   const [searchResults, setSearchResults] = useState<EmailListItem[] | null>(null);
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+
+  // Local interaction state for Archive, Star, and Filters
+  const [archivedEmailIds, setArchivedEmailIds] = useState<Set<string>>(new Set());
+  const [starredEmailIds, setStarredEmailIds] = useState<Set<string>>(new Set());
+  const [activeFilter, setActiveFilter] = useState<EmailFilterOption>('all');
 
   const [loading, setLoading] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -27,7 +37,7 @@ export default function DashboardPage() {
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
   // Fetch emails from backend
@@ -35,8 +45,8 @@ export default function DashboardPage() {
     try {
       setLoading(true);
       const [scheduledRes, sentRes, slackRes] = await Promise.allSettled([
-        api.get('/emails/scheduled?limit=50'),
-        api.get('/emails/sent?limit=50'),
+        api.get('/emails/scheduled?limit=100'),
+        api.get('/emails/sent?limit=100'),
         api.get('/slack/status'),
       ]);
 
@@ -56,9 +66,13 @@ export default function DashboardPage() {
     }
   }, []);
 
+  const handleManualRefresh = async () => {
+    await fetchData();
+    showToast('Emails refreshed');
+  };
+
   useEffect(() => {
     fetchData();
-    // Poll every 6 seconds for live worker updates
     const interval = setInterval(fetchData, 6000);
     return () => clearInterval(interval);
   }, [fetchData]);
@@ -73,7 +87,7 @@ export default function DashboardPage() {
 
     try {
       setSearchLoading(true);
-      const res = await api.get(`/emails/search?q=${encodeURIComponent(trimmed)}&limit=50`);
+      const res = await api.get(`/emails/search?q=${encodeURIComponent(trimmed)}&limit=100`);
       if (res.data.success) {
         setSearchResults(res.data.data);
       }
@@ -102,6 +116,50 @@ export default function DashboardPage() {
     }
   };
 
+  // Delete email handler
+  const handleDeleteEmail = async (id: string) => {
+    try {
+      await api.delete(`/emails/${id}`);
+      setScheduledEmails((prev) => prev.filter((e) => e.id !== id));
+      setSentEmails((prev) => prev.filter((e) => e.id !== id));
+      if (searchResults) {
+        setSearchResults((prev) => (prev ? prev.filter((e) => e.id !== id) : null));
+      }
+      showToast('Email deleted successfully');
+      setViewMode('list');
+      setSelectedEmail(null);
+    } catch (err) {
+      showToast('Failed to delete email');
+    }
+  };
+
+  // Archive / Unarchive email handler
+  const handleArchiveEmail = (id: string) => {
+    setArchivedEmailIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+        showToast('Email unarchived and restored');
+      } else {
+        next.add(id);
+        showToast('Conversation archived');
+      }
+      return next;
+    });
+    setViewMode('list');
+    setSelectedEmail(null);
+  };
+
+  // Toggle star handler
+  const handleToggleStar = (id: string, starred: boolean) => {
+    setStarredEmailIds((prev) => {
+      const next = new Set(prev);
+      if (starred) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   // Slack connection trigger
   const handleConnectSlack = async () => {
     try {
@@ -124,16 +182,49 @@ export default function DashboardPage() {
     }
   };
 
-  // Decide which list to show
-  const currentList = searchResults !== null
-    ? searchResults.filter((e) =>
-        currentTab === 'scheduled'
-          ? e.status === 'SCHEDULED' || e.status === 'RATE_LIMITED_RESCHEDULED'
-          : e.status === 'SENT'
-      )
-    : currentTab === 'scheduled'
-    ? scheduledEmails
-    : sentEmails;
+  // Aggregate all emails to calculate counts
+  const allEmails = useMemo(() => {
+    const map = new Map<string, EmailListItem>();
+    scheduledEmails.forEach((e) => map.set(e.id, e));
+    sentEmails.forEach((e) => map.set(e.id, e));
+    return Array.from(map.values());
+  }, [scheduledEmails, sentEmails]);
+
+  // Full filtered list
+  const currentList = useMemo(() => {
+    let source: EmailListItem[] = [];
+
+    if (searchResults !== null) {
+      source = searchResults;
+    } else if (currentTab === 'archived') {
+      source = allEmails.filter((e) => archivedEmailIds.has(e.id));
+    } else if (currentTab === 'scheduled') {
+      source = scheduledEmails.filter((e) => !archivedEmailIds.has(e.id));
+    } else {
+      source = sentEmails.filter((e) => !archivedEmailIds.has(e.id));
+    }
+
+    // Apply Filter dropdown selection
+    if (activeFilter === 'starred') {
+      return source.filter((e) => starredEmailIds.has(e.id));
+    }
+    if (activeFilter === 'rescheduled') {
+      return source.filter((e) => e.status === 'RATE_LIMITED_RESCHEDULED');
+    }
+    if (activeFilter === 'failed') {
+      return source.filter((e) => e.status === 'FAILED');
+    }
+
+    return source;
+  }, [searchResults, currentTab, allEmails, scheduledEmails, sentEmails, archivedEmailIds, activeFilter, starredEmailIds]);
+
+  // Calculate pagination slice
+  const totalCount = currentList.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const paginatedItems = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return currentList.slice(start, start + pageSize);
+  }, [currentList, currentPage, pageSize]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-white">
@@ -144,53 +235,82 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Left Sidebar Navigation matching Figma */}
-      <Sidebar
-        currentTab={currentTab}
-        onSelectTab={(tab) => {
-          setCurrentTab(tab);
-          setViewMode('list');
-          setSelectedEmail(null);
-        }}
-        onOpenCompose={() => setViewMode('compose')}
-        scheduledCount={scheduledEmails.length}
-        sentCount={sentEmails.length}
-        slackConnected={slackConnected}
-        onConnectSlack={handleConnectSlack}
-        onDisconnectSlack={handleDisconnectSlack}
-      />
+      {viewMode === 'compose' ? (
+        /* Full-Width Compose Page matching Figma compose.png (No Sidebar) */
+        <ComposeModal
+          onClose={() => setViewMode('list')}
+          onSubmit={handleScheduleSubmit}
+          defaultSender={session?.user?.email || undefined}
+        />
+      ) : viewMode === 'preview' && selectedEmail ? (
+        /* Full-Width Preview Page matching Figma preview.png (No Sidebar) */
+        <EmailPreview
+          email={selectedEmail}
+          onBack={() => setViewMode('list')}
+          onDelete={handleDeleteEmail}
+          onArchive={handleArchiveEmail}
+          onToggleStar={handleToggleStar}
+          isArchived={archivedEmailIds.has(selectedEmail.id)}
+          userAvatar={session?.user?.image || undefined}
+          slackConnected={slackConnected}
+          onConnectSlack={handleConnectSlack}
+          onDisconnectSlack={handleDisconnectSlack}
+        />
+      ) : (
+        /* Dashboard List Views with Sidebar matching Figma homepage.png & sent.png */
+        <>
+          <Sidebar
+            currentTab={currentTab}
+            onSelectTab={(tab) => {
+              setCurrentTab(tab);
+              setCurrentPage(1);
+              setViewMode('list');
+              setSelectedEmail(null);
+            }}
+            onOpenCompose={() => setViewMode('compose')}
+            scheduledCount={scheduledEmails.filter((e) => !archivedEmailIds.has(e.id)).length}
+            sentCount={sentEmails.filter((e) => !archivedEmailIds.has(e.id)).length}
+            archivedCount={archivedEmailIds.size}
+            slackConnected={slackConnected}
+            onConnectSlack={handleConnectSlack}
+            onDisconnectSlack={handleDisconnectSlack}
+          />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
-        {viewMode === 'compose' ? (
-          <ComposeModal
-            onClose={() => setViewMode('list')}
-            onSubmit={handleScheduleSubmit}
-            defaultSender={session?.user?.email || undefined}
-          />
-        ) : viewMode === 'preview' && selectedEmail ? (
-          <EmailPreview
-            email={selectedEmail}
-            onBack={() => setViewMode('list')}
-            userAvatar={session?.user?.image || undefined}
-          />
-        ) : (
-          /* List Mode (Scheduled or Sent) matching Figma homepage.png & sent.png */
-          <div className="flex-1 flex flex-col h-screen overflow-y-auto">
-            {/* Top Search & Filter Bar */}
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
+          <div className="flex-1 flex flex-col h-screen overflow-hidden">
+            {/* Top Search, Filter, and Compact Pagination Bar */}
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0 gap-4">
               <SearchBar
-                onSearch={handleSearch}
-                onRefresh={fetchData}
+                onSearch={(q) => {
+                  setCurrentPage(1);
+                  handleSearch(q);
+                }}
+                onRefresh={handleManualRefresh}
+                activeFilter={activeFilter}
+                onSelectFilter={(f) => {
+                  setCurrentPage(1);
+                  setActiveFilter(f);
+                }}
                 loading={loading || searchLoading}
+              />
+
+              {/* Compact Top Bar Pagination (Gmail-style < >) */}
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalCount}
+                pageSize={pageSize}
+                onPageChange={(p) => setCurrentPage(p)}
+                compact
               />
             </div>
 
             {/* Email Rows List */}
             <div className="flex-1 overflow-y-auto">
               <EmailList
-                items={currentList}
+                items={paginatedItems}
                 currentTab={currentTab}
+                starredIds={starredEmailIds}
+                onToggleStar={handleToggleStar}
                 loading={loading}
                 onSelectEmail={(email) => {
                   setSelectedEmail(email);
@@ -198,9 +318,22 @@ export default function DashboardPage() {
                 }}
               />
             </div>
+
+            {/* Bottom Full Pagination Footer */}
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalCount}
+              pageSize={pageSize}
+              onPageChange={(p) => setCurrentPage(p)}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+            />
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }

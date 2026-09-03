@@ -10,7 +10,7 @@ describe('ComposeModal Component', () => {
     expect(screen.getByText('Compose New Email')).toBeDefined();
     expect(screen.getByText('oliver@domain.io')).toBeDefined();
     expect(screen.getByPlaceholderText('Subject')).toBeDefined();
-    expect(screen.getByPlaceholderText('Type Your Reply...')).toBeDefined();
+    expect(screen.getAllByRole('textbox').length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText('Upload List')).toBeDefined();
     expect(screen.getByText('Send')).toBeDefined();
   });
