@@ -1,4 +1,5 @@
 import { prisma } from '../config/db';
+import { redisClient } from '../config/redis';
 import { env } from '../config/env';
 
 export interface SlackAlertOptions {
@@ -9,8 +10,20 @@ export interface SlackAlertOptions {
 }
 
 export class SlackService {
-  // In-memory event log for test assertions and monitoring
-  public alertEvents: Array<SlackAlertOptions & { timestamp: Date }> = [];
+  /**
+   * Retrieves recorded alert events from distributed Redis store.
+   */
+  public async getAlertEvents(): Promise<Array<SlackAlertOptions & { timestamp: string }>> {
+    const items = await redisClient.lrange('slack:alerts:log', 0, -1);
+    return items.map((i) => JSON.parse(i));
+  }
+
+  /**
+   * Clears recorded alert events.
+   */
+  public async clearAlertEvents(): Promise<void> {
+    await redisClient.del('slack:alerts:log');
+  }
 
   /**
    * Generates the Slack OAuth 2.0 authorization URL.
@@ -141,7 +154,14 @@ export class SlackService {
    * Dispatches a formatted Slack notification alert upon hourly rate limit exhaustion.
    */
   public async sendRateLimitAlert(options: SlackAlertOptions): Promise<void> {
-    this.alertEvents.push({ ...options, timestamp: new Date() });
+    await redisClient.rpush(
+      'slack:alerts:log',
+      JSON.stringify({
+        ...options,
+        nextWindowTime: options.nextWindowTime.toISOString(),
+        timestamp: new Date().toISOString(),
+      })
+    );
 
     let webhookUrl: string | null = null;
     let channelName = '#general';

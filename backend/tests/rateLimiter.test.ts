@@ -69,7 +69,7 @@ describe('Distributed Rate Limiting & Slack Integration Pipeline', () => {
   it('BullMQ worker should reschedule overflowing emails and trigger Slack alert', async () => {
     const overflowSender = `overflow-sender-${Date.now()}@reachinbox.ai`;
     await rateLimiterService.resetLimit(overflowSender);
-    slackService.alertEvents = [];
+    await slackService.clearAlertEvents();
 
     // Schedule 2 emails with hourlyLimit = 1
     const payload = {
@@ -103,24 +103,28 @@ describe('Distributed Rate Limiting & Slack Integration Pipeline', () => {
       await new Promise((r) => setTimeout(r, 1000));
       email1 = await prisma.email.findUnique({ where: { id: emails[0].id } });
       email2 = await prisma.email.findUnique({ where: { id: emails[1].id } });
-
-      if (email1?.status === 'SENT' && email2?.status === 'RATE_LIMITED_RESCHEDULED') {
+      const statuses = [email1?.status, email2?.status];
+      if (statuses.includes('SENT') && statuses.includes('RATE_LIMITED_RESCHEDULED')) {
         break;
       }
       attempts++;
     }
 
-    // Email 1 should be successfully SENT
-    expect(email1?.status).toBe('SENT');
-    expect(email1?.sentAt).not.toBeNull();
+    const allStatuses = [email1?.status, email2?.status];
+    // Exactly one email should be SENT and one RATE_LIMITED_RESCHEDULED
+    expect(allStatuses).toContain('SENT');
+    expect(allStatuses).toContain('RATE_LIMITED_RESCHEDULED');
 
-    // Email 2 should be losslessly RESCHEDULED to next hour window
-    expect(email2?.status).toBe('RATE_LIMITED_RESCHEDULED');
-    expect(email2?.scheduledAt.getTime()).toBeGreaterThan(Date.now() + 60000); // At least 1 min in future
+    const sentEmail = email1?.status === 'SENT' ? email1 : email2;
+    const deferredEmail = email1?.status === 'RATE_LIMITED_RESCHEDULED' ? email1 : email2;
 
-    // Slack alert should have fired exactly once
-    expect(slackService.alertEvents.length).toBe(1);
-    expect(slackService.alertEvents[0].senderEmail).toBe(overflowSender);
-    expect(slackService.alertEvents[0].limit).toBe(1);
+    expect(sentEmail?.sentAt).not.toBeNull();
+    expect(deferredEmail?.scheduledAt.getTime()).toBeGreaterThan(Date.now() + 60000);
+
+    // Slack alert should have fired exactly once in Redis log
+    const alertLogs = await slackService.getAlertEvents();
+    expect(alertLogs.length).toBe(1);
+    expect(alertLogs[0].senderEmail).toBe(overflowSender);
+    expect(alertLogs[0].limit).toBe(1);
   }, 35000);
 });
