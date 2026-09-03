@@ -58,30 +58,28 @@ The server will start on `http://localhost:5000`.
 
 ---
 
+## Available Endpoints & Services
+
+### 1. Health Diagnostics
+* **`GET /api/health`**: Diagnostic check confirming PostgreSQL, Redis, and Elasticsearch connectivity.
+
+### 2. Email Scheduling & Retrieval
+* **`POST /api/emails/schedule`**: Schedules a batch of emails with staggered delays.
+  * Body: `{ senderEmail, subject, body, leads: string[], delayBetweenSendsSec?, startTime?, hourlyLimit? }`
+* **`GET /api/emails/scheduled`**: Lists upcoming scheduled dispatches (supports `?page=1&limit=20`).
+* **`GET /api/emails/sent`**: Lists delivered emails with clickable `etherealPreviewUrl` links.
+* **`GET /api/emails/:id`**: Retrieves individual dispatch status and history.
+
+### 3. Bull-Board Queue Dashboard
+* **`http://localhost:5000/admin/queues/`**: Interactive UI to view and manage BullMQ jobs in Delayed, Active, Completed, and Failed states in real time.
+
+---
+
 ## Verifying the Service
 
-### Health Check Endpoint
-To confirm that the backend server is running and actively connected to PostgreSQL, Redis, and Elasticsearch, query the health diagnostic endpoint:
-```powershell
-curl.exe -s http://localhost:5000/api/health
-```
-Expected response:
-```json
-{
-  "status": "ok",
-  "timestamp": "2026-09-03T...",
-  "services": {
-    "postgres": "connected",
-    "redis": "connected",
-    "elasticsearch": "connected"
-  }
-}
-```
-
 ### Automated Tests & Type Checking
-Run the automated test suite and TypeScript typecheck:
 ```powershell
-# Run Vitest integration tests
+# Run all Vitest test suites (health & scheduler)
 npm test
 
 # Run TypeScript typecheck
@@ -104,14 +102,25 @@ backend/
 │   │   ├── redis.ts               # Redis connection instances for BullMQ and app
 │   │   └── elasticsearch.ts       # Elasticsearch Client instance
 │   ├── controllers/
-│   │   └── health.controller.ts   # Diagnostic health controller
+│   │   ├── health.controller.ts   # Diagnostic health controller
+│   │   └── email.controller.ts    # Email scheduling and retrieval controller
+│   ├── queues/
+│   │   └── email.queue.ts         # BullMQ queue producer definition
+│   ├── workers/
+│   │   └── email.worker.ts        # BullMQ worker consumer with throttling
+│   ├── services/
+│   │   ├── email.service.ts       # Batch delay math and BullMQ enqueueing
+│   │   └── mailer.service.ts      # Nodemailer Ethereal SMTP transporter
 │   ├── routes/
-│   │   └── health.routes.ts       # Route definition for /api/health
-│   ├── app.ts                     # Express application configuration
-│   └── index.ts                   # HTTP listener entry point
+│   │   ├── health.routes.ts       # Route definition for /api/health
+│   │   └── email.routes.ts        # Route definitions for /api/emails
+│   ├── app.ts                     # Express application configuration & Bull-Board mount
+│   └── index.ts                   # HTTP listener entry point & worker starter
 ├── tests/
-│   └── health.test.ts             # Health check integration test
+│   ├── health.test.ts             # Health check integration test
+│   └── scheduler.test.ts          # Queue, delay math, and worker integration tests
 ├── .env / .env.example            # Environment configurations
+├── Dockerfile / .dockerignore     # Container build definitions
 ├── package.json                   # Dependencies and scripts
 ├── tsconfig.json                  # TypeScript compiler settings
 └── vitest.config.ts               # Test runner configuration

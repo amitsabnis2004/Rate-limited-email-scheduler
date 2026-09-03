@@ -1,17 +1,27 @@
 import app from './app';
 import { env } from './config/env';
+import { startEmailWorker, stopEmailWorker } from './workers/email.worker';
+
+// Start the BullMQ worker
+const worker = startEmailWorker();
 
 const server = app.listen(env.PORT, () => {
   console.log(`=========================================`);
-  console.log(` Outbox Email Scheduler Backend Service`);
+  console.log(` ReachInbox Email Scheduler Backend Service`);
   console.log(` Server listening on port: ${env.PORT}`);
-  console.log(` Health check: http://localhost:${env.PORT}/api/health`);
+  console.log(` Health check:  http://localhost:${env.PORT}/api/health`);
+  console.log(` Bull-Board UI: http://localhost:${env.PORT}/admin/queues`);
   console.log(`=========================================`);
 });
 
-process.on('SIGTERM', () => {
-  console.log('SIGTERM signal received: closing HTTP server');
+const gracefulShutdown = async (signal: string) => {
+  console.log(`\n[Server] ${signal} signal received: closing HTTP server and BullMQ worker`);
+  await stopEmailWorker();
   server.close(() => {
-    console.log('HTTP server closed');
+    console.log('[Server] HTTP server closed gracefully');
+    process.exit(0);
   });
-});
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
