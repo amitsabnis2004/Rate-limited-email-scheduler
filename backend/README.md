@@ -63,11 +63,12 @@ The server will start on `http://localhost:5000`.
 ### 1. Health Diagnostics
 * **`GET /api/health`**: Diagnostic check confirming PostgreSQL, Redis, and Elasticsearch connectivity.
 
-### 2. Email Scheduling & Retrieval
+### 2. Email Scheduling, Search & Retrieval
 * **`POST /api/emails/schedule`**: Schedules a batch of emails with staggered delays.
   * Body: `{ senderEmail, subject, body, leads: string[], delayBetweenSendsSec?, startTime?, hourlyLimit? }`
 * **`GET /api/emails/scheduled`**: Lists upcoming scheduled dispatches (supports `?page=1&limit=20`).
 * **`GET /api/emails/sent`**: Lists delivered emails with clickable `etherealPreviewUrl` links.
+* **`GET /api/emails/search`**: Full-text and fuzzy search across recipients, subjects, and body text (`?q=<keyword>&page=1&limit=20`).
 * **`GET /api/emails/:id`**: Retrieves individual dispatch status and history.
 
 ### 3. Slack Integration & Alerts
@@ -85,7 +86,7 @@ The server will start on `http://localhost:5000`.
 
 ### Automated Tests & Type Checking
 ```powershell
-# Run all Vitest test suites (health, scheduler, rate limiting)
+# Run all Vitest test suites (health, scheduler, rate limiting, elasticsearch)
 npm test
 
 # Run TypeScript typecheck
@@ -109,7 +110,7 @@ backend/
 │   │   └── elasticsearch.ts       # Elasticsearch Client instance
 │   ├── controllers/
 │   │   ├── health.controller.ts   # Diagnostic health controller
-│   │   ├── email.controller.ts    # Email scheduling and retrieval controller
+│   │   ├── email.controller.ts    # Email scheduling, retrieval, and search controller
 │   │   └── slack.controller.ts    # Slack OAuth authorization and status controller
 │   ├── queues/
 │   │   └── email.queue.ts         # BullMQ queue producer definition
@@ -119,17 +120,19 @@ backend/
 │   │   ├── email.service.ts       # Batch delay math and BullMQ enqueueing
 │   │   ├── rateLimiter.service.ts # Redis atomic hourly window counters and rescheduling
 │   │   ├── slack.service.ts       # Slack OAuth and alert webhook dispatcher
+│   │   ├── elasticsearch.service.ts # Full-text indexing and fuzzy search engine
 │   │   └── mailer.service.ts      # Nodemailer Ethereal SMTP transporter
 │   ├── routes/
 │   │   ├── health.routes.ts       # Route definition for /api/health
-│   │   ├── email.routes.ts        # Route definitions for /api/emails
+│   │   ├── email.routes.ts        # Route definitions for /api/emails (schedule, sent, search)
 │   │   └── slack.routes.ts        # Route definitions for /api/slack
 │   ├── app.ts                     # Express application configuration & Bull-Board mount
 │   └── index.ts                   # HTTP listener entry point & worker starter
 ├── tests/
 │   ├── health.test.ts             # Health check integration test
 │   ├── scheduler.test.ts          # Queue, delay math, and worker integration tests
-│   └── rateLimiter.test.ts        # Rate limiter counter and Slack alert tests
+│   ├── rateLimiter.test.ts        # Rate limiter counter and Slack alert tests
+│   └── elasticsearch.test.ts      # Full-text and fuzzy search tests
 ├── .env / .env.example            # Environment configurations
 ├── Dockerfile / .dockerignore     # Container build definitions
 ├── package.json                   # Dependencies and scripts

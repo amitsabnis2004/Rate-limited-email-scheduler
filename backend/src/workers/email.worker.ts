@@ -4,6 +4,7 @@ import { prisma } from '../config/db';
 import { mailerService } from '../services/mailer.service';
 import { rateLimiterService } from '../services/rateLimiter.service';
 import { slackService } from '../services/slack.service';
+import { elasticsearchService } from '../services/elasticsearch.service';
 import { EMAIL_QUEUE_NAME, EmailJobData } from '../queues/email.queue';
 import { env } from '../config/env';
 
@@ -48,6 +49,9 @@ async function processEmailJob(
         scheduledAt: nextDate,
       },
     });
+
+    // Sync to Elasticsearch
+    elasticsearchService.updateEmailStatus(emailId, 'RATE_LIMITED_RESCHEDULED').catch(() => {});
 
     // Trigger Slack notification strictly on the first breach within this window
     if (rateCheck.isFirstOverflow) {
@@ -96,6 +100,9 @@ async function processEmailJob(
       },
     });
 
+    // Sync to Elasticsearch
+    elasticsearchService.updateEmailStatus(emailId, 'SENT', new Date(), result.previewUrl).catch(() => {});
+
     console.log(`[Worker] Delivered email ${emailId} to ${recipientEmail}`);
     if (result.previewUrl) {
       console.log(`  Ethereal Preview: ${result.previewUrl}`);
@@ -112,6 +119,9 @@ async function processEmailJob(
         errorMessage: error.message || 'SMTP dispatch error',
       },
     });
+
+    // Sync to Elasticsearch
+    elasticsearchService.updateEmailStatus(emailId, 'FAILED', null, null, error.message).catch(() => {});
 
     throw error;
   }

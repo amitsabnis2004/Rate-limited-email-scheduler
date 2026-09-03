@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { emailService } from '../services/email.service';
+import { elasticsearchService } from '../services/elasticsearch.service';
 import { ZodError } from 'zod';
 
 export async function scheduleEmails(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -54,6 +55,28 @@ export async function getSentEmails(req: Request, res: Response, next: NextFunct
       success: true,
       data: result.items,
       pagination: result.pagination,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function searchEmails(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const q = (req.query.q as string) || '';
+    const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
+
+    const result = await elasticsearchService.searchEmails(q, { page, limit });
+    res.status(200).json({
+      success: true,
+      data: result.items,
+      pagination: {
+        page: result.page,
+        limit: result.limit,
+        total: result.total,
+        totalPages: result.totalPages,
+      },
     });
   } catch (error) {
     next(error);

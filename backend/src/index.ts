@@ -1,8 +1,12 @@
 import app from './app';
 import { env } from './config/env';
 import { startEmailWorker, stopEmailWorker } from './workers/email.worker';
+import { elasticsearchService } from './services/elasticsearch.service';
 
-// Start the BullMQ worker
+// Initialize Elasticsearch index and start BullMQ worker
+elasticsearchService.initEmailIndex().catch((err) => {
+  console.warn('[Elasticsearch] Init index warning on startup:', err.message);
+});
 const worker = startEmailWorker();
 
 const server = app.listen(env.PORT, () => {

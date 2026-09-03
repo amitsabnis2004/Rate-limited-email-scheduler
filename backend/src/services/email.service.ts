@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { prisma } from '../config/db';
 import { emailQueue, EmailJobData } from '../queues/email.queue';
 import { env } from '../config/env';
+import { elasticsearchService } from './elasticsearch.service';
 import crypto from 'crypto';
 
 export const schedulePayloadSchema = z.object({
@@ -93,6 +94,23 @@ export class EmailService {
     // 3. Batch insert Email records into PostgreSQL
     await prisma.email.createMany({
       data: emailEntities,
+    });
+
+    // 3b. Sync documents to Elasticsearch for search
+    const searchDocs = emailEntities.map((e) => ({
+      emailId: e.id,
+      campaignId: e.campaignId,
+      userId: e.userId,
+      senderEmail: payload.senderEmail,
+      recipientEmail: e.recipientEmail,
+      subject: e.subject,
+      body: e.body,
+      status: e.status,
+      scheduledAt: e.scheduledAt.toISOString(),
+    }));
+
+    elasticsearchService.bulkIndexEmails(searchDocs).catch((err) => {
+      console.warn('[Elasticsearch] Async batch index warning:', err.message);
     });
 
     // 4. Build BullMQ delayed jobs with strict idempotency (jobId = email.id)
