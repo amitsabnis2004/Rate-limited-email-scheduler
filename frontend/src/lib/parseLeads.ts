@@ -61,3 +61,9 @@ export function extractEmailsFromText(rawText: string): ParseResult {
     totalParsed: totalCandidates,
   };
 }
+
+export async function parseLeadsFile(file: File): Promise<string[]> {
+  const text = await file.text();
+  const res = extractEmailsFromText(text);
+  return res.validEmails;
+}
