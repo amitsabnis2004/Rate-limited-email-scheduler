@@ -9,7 +9,7 @@ This documentation suite details the architectural design, queue specifications,
 1. [**01 - System Architecture & Tech Stack**](file:///d:/Internship/outbox-assignment/docs/01-SYSTEM-ARCHITECTURE.md)
    * High-level architectural data flow
    * Technology stack selection and rationale
-   * Project directory layout (monorepo structure)
+   * Project directory layout (decoupled frontend and backend architecture)
    * Environment variable specification
 
 2. [**02 - Queue & Scheduler Design (BullMQ)**](file:///d:/Internship/outbox-assignment/docs/02-QUEUE-AND-SCHEDULER.md)
@@ -39,5 +39,10 @@ This documentation suite details the architectural design, queue specifications,
 
 6. [**06 - Implementation Roadmap & Verification Guide**](file:///d:/Internship/outbox-assignment/docs/06-ROADMAP-AND-VERIFICATION.md)
    * Phased execution plan
-   * Formal verification test suite (persistence, rate limiting, search)
+   * Automated testing strategy (Unit, Component, Integration, and E2E with Playwright)
+   * Formal system resilience protocols (persistence, rate limiting, search)
    * Assessment demonstration video script and submission criteria
+
+7. [**07 - Engineering Enhancements & Hardening**](file:///d:/Internship/outbox-assignment/docs/07-ENGINEERING-ENHANCEMENTS.md)
+   * Comprehensive catalogue of architectural enhancements beyond baseline requirements
+   * Detailed rationale, edge-case mitigation, and evaluator impact for each enhancement

@@ -79,15 +79,23 @@ The ReachInbox Email Scheduler is a distributed, fault-tolerant job processing s
 | **Queue Visualizer** | `@bull-board/express` | Real-time queue inspector mounted at `/admin/queues`. |
 | **Authentication** | Google OAuth 2.0 | Standard identity provider for secure user access. |
 | **Alerting** | Slack Web API / Incoming Webhooks | Instant notification mechanism upon rate-limit exhaustion. |
+| **Unit & Integration Testing** | Vitest + Supertest | Rapid test runner for backend services, APIs, and pure logic. |
+| **Component Testing** | React Testing Library + Vitest | Isolated UI component validation and state verification. |
+| **End-to-End (E2E) Testing** | Playwright | Full-stack automated browser validation across complete user flows. |
 | **Infrastructure** | Docker Compose | Reproducible local orchestration of PostgreSQL, Redis, and Elasticsearch. |
 
 ---
 
-## 3. Directory Layout (Monorepo)
+## 3. Directory Layout (Decoupled Services)
+
+The codebase is organized into independent root directories for the frontend and backend services. Each service maintains its own package manifests, build toolchains, type definitions, and environment configurations:
 
 * `docker-compose.yml`: Orchestrates local containers for PostgreSQL, Redis, and Elasticsearch.
 * `docs/`: System design specifications, architecture, and verification documentation.
-* `backend/`:
+* `backend/`: Independent Node.js + TypeScript service
+  * `package.json`: Backend dependencies and execution scripts.
+  * `tsconfig.json`: Backend TypeScript compiler configuration.
+  * `.env.example`: Backend environment variable template.
   * `src/config/`: Configuration modules for Redis, PostgreSQL, Elasticsearch, SMTP, and OAuth.
   * `src/controllers/`: Request handlers for authentication, email scheduling, search, and Slack.
   * `src/middleware/`: Authentication guards, schema validators, and centralized error handling.
@@ -97,12 +105,18 @@ The ReachInbox Email Scheduler is a distributed, fault-tolerant job processing s
   * `src/routes/`: Express router endpoint declarations and Bull-Board mounting.
   * `src/prisma/`: Schema definitions and migration files.
   * `src/index.ts`: Application bootstrap entry point.
-* `frontend/`:
+  * `tests/`: Unit and integration test suites (scheduler logic, API contracts, rate limiting).
+* `frontend/`: Independent Next.js + TypeScript web application
+  * `package.json`: Frontend dependencies and build scripts.
+  * `tsconfig.json`: Frontend TypeScript compiler configuration.
+  * `tailwind.config.js`: Tailwind CSS design token specifications.
+  * `.env.example`: Frontend client and OAuth environment template.
   * `src/app/`: Next.js pages, layouts, and route handlers.
   * `src/components/`: Reusable interface components (navigation, data tables, modals, cards).
   * `src/hooks/`: React hooks for asynchronous data retrieval and debounced search.
   * `src/lib/`: API clients, date utilities, and CSV lead file parsers.
   * `src/types/`: Shared TypeScript data models and API response contracts.
+  * `tests/`: Component tests (React Testing Library) and Playwright E2E suites.
 
 ---
 

@@ -43,17 +43,18 @@ The frontend is implemented using **Next.js (TypeScript)**, utilizing **Tailwind
 
 ### B. Compose & Schedule Modal
 The compose workflow enforces client-side validation across the following fields:
-1. **Subject**: Required string input.
-2. **Body**: Multi-line message body content.
-3. **Leads File Intake (CSV / TXT)**:
+1. **Sender Email**: Sender address or alias selection (facilitating testing across multiple senders for per-sender rate-limiting).
+2. **Subject**: Required string input.
+3. **Body**: Multi-line message body content.
+4. **Leads File Intake (CSV / TXT)**:
    * Drag-and-drop file ingestion zone accepting `.csv` and `.txt`.
    * Client-side parsing isolating valid RFC 5322 email patterns.
    * Visual indicator reporting the total quantity of deduplicated valid leads parsed.
-4. **Scheduling Parameters**:
+5. **Scheduling Parameters**:
    * **Start Time**: Datetime picker specifying execution start (defaults to immediate).
    * **Interval Delay (Seconds)**: Mandatory pause between consecutive transmissions.
    * **Hourly Limit**: Numeric ceiling enforcing hourly delivery quota.
-5. **Submission Action**: Dispatches payload to `POST /api/emails/schedule` and triggers confirmation feedback.
+6. **Submission Action**: Dispatches payload to `POST /api/emails/schedule` and triggers confirmation feedback.
 
 ### C. Scheduled Emails View
 * Data Grid Fields:
