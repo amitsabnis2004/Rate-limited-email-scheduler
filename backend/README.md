@@ -70,7 +70,13 @@ The server will start on `http://localhost:5000`.
 * **`GET /api/emails/sent`**: Lists delivered emails with clickable `etherealPreviewUrl` links.
 * **`GET /api/emails/:id`**: Retrieves individual dispatch status and history.
 
-### 3. Bull-Board Queue Dashboard
+### 3. Slack Integration & Alerts
+* **`GET /api/slack/auth`**: Returns the Slack OAuth 2.0 authorization URL.
+* **`GET /api/slack/callback`**: Handles OAuth redirect and exchanges code for access token and webhook URL.
+* **`GET /api/slack/status`**: Returns current Slack connection status and channel name.
+* **`POST /api/slack/disconnect`**: Disconnects and clears stored Slack credentials.
+
+### 4. Bull-Board Queue Dashboard
 * **`http://localhost:5000/admin/queues/`**: Interactive UI to view and manage BullMQ jobs in Delayed, Active, Completed, and Failed states in real time.
 
 ---
@@ -79,7 +85,7 @@ The server will start on `http://localhost:5000`.
 
 ### Automated Tests & Type Checking
 ```powershell
-# Run all Vitest test suites (health & scheduler)
+# Run all Vitest test suites (health, scheduler, rate limiting)
 npm test
 
 # Run TypeScript typecheck
@@ -103,22 +109,27 @@ backend/
 │   │   └── elasticsearch.ts       # Elasticsearch Client instance
 │   ├── controllers/
 │   │   ├── health.controller.ts   # Diagnostic health controller
-│   │   └── email.controller.ts    # Email scheduling and retrieval controller
+│   │   ├── email.controller.ts    # Email scheduling and retrieval controller
+│   │   └── slack.controller.ts    # Slack OAuth authorization and status controller
 │   ├── queues/
 │   │   └── email.queue.ts         # BullMQ queue producer definition
 │   ├── workers/
-│   │   └── email.worker.ts        # BullMQ worker consumer with throttling
+│   │   └── email.worker.ts        # BullMQ worker consumer with rate limiting and deferral
 │   ├── services/
 │   │   ├── email.service.ts       # Batch delay math and BullMQ enqueueing
+│   │   ├── rateLimiter.service.ts # Redis atomic hourly window counters and rescheduling
+│   │   ├── slack.service.ts       # Slack OAuth and alert webhook dispatcher
 │   │   └── mailer.service.ts      # Nodemailer Ethereal SMTP transporter
 │   ├── routes/
 │   │   ├── health.routes.ts       # Route definition for /api/health
-│   │   └── email.routes.ts        # Route definitions for /api/emails
+│   │   ├── email.routes.ts        # Route definitions for /api/emails
+│   │   └── slack.routes.ts        # Route definitions for /api/slack
 │   ├── app.ts                     # Express application configuration & Bull-Board mount
 │   └── index.ts                   # HTTP listener entry point & worker starter
 ├── tests/
 │   ├── health.test.ts             # Health check integration test
-│   └── scheduler.test.ts          # Queue, delay math, and worker integration tests
+│   ├── scheduler.test.ts          # Queue, delay math, and worker integration tests
+│   └── rateLimiter.test.ts        # Rate limiter counter and Slack alert tests
 ├── .env / .env.example            # Environment configurations
 ├── Dockerfile / .dockerignore     # Container build definitions
 ├── package.json                   # Dependencies and scripts

@@ -1,14 +1,19 @@
-import { Worker, Job } from 'bullmq';
+import { Worker, Job, DelayedError } from 'bullmq';
 import { redisConnection } from '../config/redis';
 import { prisma } from '../config/db';
 import { mailerService } from '../services/mailer.service';
+import { rateLimiterService } from '../services/rateLimiter.service';
+import { slackService } from '../services/slack.service';
 import { EMAIL_QUEUE_NAME, EmailJobData } from '../queues/email.queue';
 import { env } from '../config/env';
 
 let emailWorker: Worker<EmailJobData> | null = null;
 
-async function processEmailJob(job: Job<EmailJobData>): Promise<{ previewUrl: string | null }> {
-  const { emailId, senderEmail, recipientEmail, subject, body } = job.data;
+async function processEmailJob(
+  job: Job<EmailJobData>,
+  token?: string
+): Promise<{ previewUrl: string | null; rateLimited?: boolean }> {
+  const { emailId, senderEmail, recipientEmail, subject, body, hourlyLimit } = job.data;
 
   // 1. Idempotency check: Verify database state before sending
   const emailRecord = await prisma.email.findUnique({
@@ -25,14 +30,54 @@ async function processEmailJob(job: Job<EmailJobData>): Promise<{ previewUrl: st
     return { previewUrl: emailRecord.etherealPreviewUrl };
   }
 
-  // 2. Transition status to PROCESSING
+  // 2. Distributed Hourly Rate Limiting Check
+  const effectiveLimit = hourlyLimit || env.DEFAULT_HOURLY_LIMIT;
+  const rateCheck = await rateLimiterService.checkAndIncrement(senderEmail, effectiveLimit);
+
+  if (!rateCheck.allowed) {
+    const nextDate = new Date(rateCheck.nextWindowEpoch);
+    console.warn(
+      `[Worker] Rate limit exceeded for sender ${senderEmail} (${rateCheck.currentCount}/${effectiveLimit}). Rescheduling email ${emailId} to ${nextDate.toISOString()}`
+    );
+
+    // Update database record to reflect rate-limited deferral
+    await prisma.email.update({
+      where: { id: emailId },
+      data: {
+        status: 'RATE_LIMITED_RESCHEDULED',
+        scheduledAt: nextDate,
+      },
+    });
+
+    // Trigger Slack notification strictly on the first breach within this window
+    if (rateCheck.isFirstOverflow) {
+      await slackService.sendRateLimitAlert({
+        userId: job.data.userId,
+        senderEmail,
+        limit: effectiveLimit,
+        nextWindowTime: nextDate,
+      });
+    }
+
+    // Losslessly move job into next hour window in BullMQ
+    if (token) {
+      await job.moveToDelayed(rateCheck.nextWindowEpoch, token);
+      throw new DelayedError();
+    } else {
+      // Fallback if token not passed
+      await job.moveToDelayed(rateCheck.nextWindowEpoch);
+      throw new DelayedError();
+    }
+  }
+
+  // 3. Transition status to PROCESSING
   await prisma.email.update({
     where: { id: emailId },
     data: { status: 'PROCESSING' },
   });
 
   try {
-    // 3. Dispatch email via Ethereal SMTP transporter
+    // 4. Dispatch email via Ethereal SMTP transporter
     const result = await mailerService.sendEmail({
       from: senderEmail,
       to: recipientEmail,
@@ -40,7 +85,7 @@ async function processEmailJob(job: Job<EmailJobData>): Promise<{ previewUrl: st
       body,
     });
 
-    // 4. Update database record with delivery timestamp and preview URL
+    // 5. Update database record with delivery timestamp and preview URL
     await prisma.email.update({
       where: { id: emailId },
       data: {
@@ -91,6 +136,10 @@ export function startEmailWorker(): Worker<EmailJobData> {
   });
 
   emailWorker.on('failed', (job: Job<EmailJobData> | undefined, err: Error) => {
+    // DelayedError is expected when rescheduling; do not treat as an error
+    if (err instanceof DelayedError || err.name === 'DelayedError') {
+      return;
+    }
     console.error(`[Worker] Job ${job?.id} failed:`, err.message);
   });
 

@@ -7,6 +7,7 @@ import { env } from './config/env';
 import { emailQueue } from './queues/email.queue';
 import healthRoutes from './routes/health.routes';
 import emailRoutes from './routes/email.routes';
+import slackRoutes from './routes/slack.routes';
 
 const app: Express = express();
 
@@ -34,6 +35,7 @@ app.use('/admin/queues', serverAdapter.getRouter());
 // REST Routes
 app.use('/api', healthRoutes);
 app.use('/api/emails', emailRoutes);
+app.use('/api/slack', slackRoutes);
 
 // Global Error Handler
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
