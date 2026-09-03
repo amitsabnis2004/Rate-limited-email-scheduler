@@ -68,9 +68,14 @@ export async function searchEmails(req: Request, res: Response, next: NextFuncti
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
 
     const result = await elasticsearchService.searchEmails(q, { page, limit });
+    // Map emailId -> id so frontend EmailListItem receives the correct field name
+    const items = result.items.map((doc: any) => ({
+      ...doc,
+      id: doc.id ?? doc.emailId,
+    }));
     res.status(200).json({
       success: true,
-      data: result.items,
+      data: items,
       pagination: {
         page: result.page,
         limit: result.limit,
