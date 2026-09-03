@@ -50,30 +50,43 @@ The backend server will boot on `http://localhost:5000`.
 
 ---
 
-### 4. Verification
+### 4. Setup and Run Frontend Application
 
-#### Health Diagnostic Check
+```powershell
+# Navigate to the frontend directory
+cd frontend
+
+# Install dependencies
+npm install
+
+# Start development server
+npm run dev
+```
+
+The frontend dashboard will boot on `http://localhost:3000`.
+
+---
+
+### 5. Verification
+
+#### Health Diagnostic Check (Backend)
 Confirm that the backend is live and actively communicating with PostgreSQL, Redis, and Elasticsearch:
 ```powershell
 curl.exe -s http://localhost:5000/api/health
 ```
-Expected response:
-```json
-{
-  "status": "ok",
-  "timestamp": "2026-09-03T...",
-  "services": {
-    "postgres": "connected",
-    "redis": "connected",
-    "elasticsearch": "connected"
-  }
-}
+
+#### Live Frontend Check
+```powershell
+curl.exe -s http://localhost:3000
 ```
 
 #### Run Automated Tests
 ```powershell
-cd backend
-npm test
+# Run backend integration tests
+npm test --prefix backend
+
+# Run frontend unit tests
+npm test --prefix frontend
 ```
 
 ---
