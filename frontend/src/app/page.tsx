@@ -41,9 +41,11 @@ export default function DashboardPage() {
   };
 
   // Fetch emails from backend
-  const fetchData = useCallback(async () => {
+  // `silent` flag prevents setting loading=true on background interval refreshes,
+  // avoiding visual flicker that confuses pagination state.
+  const fetchData = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [scheduledRes, sentRes, slackRes] = await Promise.allSettled([
         api.get('/emails/scheduled?limit=100'),
         api.get('/emails/sent?limit=100'),
@@ -73,7 +75,8 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 6000);
+    // Background interval uses silent=true to avoid resetting loading state
+    const interval = setInterval(() => fetchData(true), 6000);
     return () => clearInterval(interval);
   }, [fetchData]);
 
@@ -96,6 +99,31 @@ export default function DashboardPage() {
     } finally {
       setSearchLoading(false);
     }
+  }, []);
+
+  // Stable onSearch callback: only reset page when user types an actual query
+  const handleSearchWithPageReset = useCallback((q: string) => {
+    if (q.trim()) {
+      setCurrentPage(1);
+    }
+    handleSearch(q);
+  }, [handleSearch]);
+
+  // Stable onSelectFilter callback
+  const handleSelectFilter = useCallback((f: EmailFilterOption) => {
+    setCurrentPage(1);
+    setActiveFilter(f);
+  }, []);
+
+  // Stable onPageChange callback
+  const handlePageChange = useCallback((p: number) => {
+    setCurrentPage(p);
+  }, []);
+
+  // Stable onPageSizeChange callback
+  const handlePageSizeChange = useCallback((size: number) => {
+    setPageSize(size);
+    setCurrentPage(1);
   }, []);
 
   // Handle scheduling submission
@@ -280,16 +308,10 @@ export default function DashboardPage() {
             {/* Top Search, Filter, and Compact Pagination Bar */}
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0 gap-4">
               <SearchBar
-                onSearch={(q) => {
-                  setCurrentPage(1);
-                  handleSearch(q);
-                }}
+                onSearch={handleSearchWithPageReset}
                 onRefresh={handleManualRefresh}
                 activeFilter={activeFilter}
-                onSelectFilter={(f) => {
-                  setCurrentPage(1);
-                  setActiveFilter(f);
-                }}
+                onSelectFilter={handleSelectFilter}
                 loading={loading || searchLoading}
               />
 
@@ -299,7 +321,7 @@ export default function DashboardPage() {
                 totalPages={totalPages}
                 totalItems={totalCount}
                 pageSize={pageSize}
-                onPageChange={(p) => setCurrentPage(p)}
+                onPageChange={handlePageChange}
                 compact
               />
             </div>
@@ -325,11 +347,8 @@ export default function DashboardPage() {
               totalPages={totalPages}
               totalItems={totalCount}
               pageSize={pageSize}
-              onPageChange={(p) => setCurrentPage(p)}
-              onPageSizeChange={(size) => {
-                setPageSize(size);
-                setCurrentPage(1);
-              }}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
             />
           </div>
         </>

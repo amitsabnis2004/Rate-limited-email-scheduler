@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, SlidersHorizontal, RotateCw, X, Check } from 'lucide-react';
 
 export type EmailFilterOption = 'all' | 'starred' | 'rescheduled' | 'failed';
@@ -23,13 +23,18 @@ export function SearchBar({
   const [query, setQuery] = useState('');
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
 
+  // Store onSearch in a ref so the debounce effect only re-fires when `query` changes,
+  // not when the parent re-renders and passes a new callback reference.
+  const onSearchRef = useRef(onSearch);
+  useEffect(() => { onSearchRef.current = onSearch; }, [onSearch]);
+
   // 300ms debounce for smooth Elasticsearch querying
   useEffect(() => {
     const timer = setTimeout(() => {
-      onSearch(query);
+      onSearchRef.current(query);
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, onSearch]);
+  }, [query]);
 
   const filterLabels: Record<EmailFilterOption, string> = {
     all: 'All Emails',
