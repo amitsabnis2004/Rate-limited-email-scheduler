@@ -110,6 +110,58 @@ describe('Elasticsearch Search Engine Pipeline', () => {
     expect(updatedDoc?.etherealPreviewUrl).toBe('https://ethereal.email/message/live-mock-url');
   });
 
+  it('searchEmails should gracefully fall back to PostgreSQL if Elasticsearch fails', async () => {
+    // 1. Seed the DB directly with a test email so the Prisma fallback has data
+    // Must create User and Campaign first to satisfy foreign key constraints
+    await prisma.user.create({
+      data: {
+        id: `user-fallback-${uniqueTag}`,
+        email: `testuser.${uniqueTag}@reachinbox.ai`,
+        name: 'Test User'
+      }
+    });
+
+    await prisma.campaign.create({
+      data: {
+        id: `camp-fallback-${uniqueTag}`,
+        userId: `user-fallback-${uniqueTag}`,
+        name: 'Fallback Test Campaign',
+        senderEmail: `sender.${uniqueTag}@test.com`,
+        subject: `Fallback Campaign Subject`,
+        body: `Fallback Campaign Body`
+      }
+    });
+
+    const mockEmail = await prisma.email.create({
+      data: {
+        campaignId: `camp-fallback-${uniqueTag}`,
+        userId: `user-fallback-${uniqueTag}`,
+        recipientEmail: `fallback.${uniqueTag}@test.com`,
+        subject: `Fallback Test Subject ${uniqueTag}`,
+        body: 'This should be returned by Prisma',
+        status: 'SCHEDULED',
+        scheduledAt: new Date()
+      }
+    });
+
+    // 2. Mock the Elasticsearch client to forcefully throw an error
+    const originalSearch = elasticsearchClient.search;
+    elasticsearchClient.search = async () => {
+      throw new Error('Simulated ES cluster timeout');
+    };
+
+    // 3. Perform the search
+    const result = await elasticsearchService.searchEmails('Fallback Test Subject', { userId: `user-fallback-${uniqueTag}` });
+
+    // 4. Restore the original ES client method
+    elasticsearchClient.search = originalSearch;
+
+    // 5. Assert that the search succeeded and returned the mocked Prisma row
+    expect(result.total).toBe(1);
+    expect(result.items[0].recipientEmail).toBe(`fallback.${uniqueTag}@test.com`);
+    expect(result.items[0].subject).toContain('Fallback Test Subject');
+  });
+
   it('GET /api/emails/search should return paginated search hits via REST API', async () => {
     const res = await request(app).get(`/api/emails/search?q=${encodeURIComponent(uniqueTag)}`);
 

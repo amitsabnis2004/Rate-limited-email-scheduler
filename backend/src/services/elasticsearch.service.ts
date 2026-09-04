@@ -1,4 +1,5 @@
 import { elasticsearchClient } from '../config/elasticsearch';
+import { prisma } from '../config/db';
 
 export const EMAILS_INDEX_NAME = 'emails_index';
 
@@ -268,8 +269,61 @@ export class ElasticsearchService {
         totalPages: Math.ceil(totalHits / limit),
       };
     } catch (error: any) {
-      console.error(`[Elasticsearch] Search query failed: ${error.message}`);
-      return { items: [], total: 0, page, limit, totalPages: 0 };
+      console.error(`[Elasticsearch] Search query failed: ${error.message}. Falling back to PostgreSQL search.`);
+      
+      try {
+        const fallbackQuery = queryText.trim();
+        const fallbackItems = await prisma.email.findMany({
+          where: {
+            userId: options.userId,
+            OR: [
+              { subject: { contains: fallbackQuery, mode: 'insensitive' } },
+              { body: { contains: fallbackQuery, mode: 'insensitive' } },
+              { recipientEmail: { contains: fallbackQuery, mode: 'insensitive' } }
+            ]
+          },
+          skip: from,
+          take: limit,
+          orderBy: { scheduledAt: 'desc' }
+        });
+
+        const totalCount = await prisma.email.count({
+          where: {
+            userId: options.userId,
+            OR: [
+              { subject: { contains: fallbackQuery, mode: 'insensitive' } },
+              { body: { contains: fallbackQuery, mode: 'insensitive' } },
+              { recipientEmail: { contains: fallbackQuery, mode: 'insensitive' } }
+            ]
+          }
+        });
+
+        // Map it to EmailDocument format expected by frontend
+        const mappedItems: EmailDocument[] = fallbackItems.map((item) => ({
+          emailId: item.id,
+          campaignId: item.campaignId,
+          userId: item.userId,
+          senderEmail: '', // Not used by search UI
+          recipientEmail: item.recipientEmail,
+          subject: item.subject,
+          body: item.body,
+          status: item.status,
+          scheduledAt: item.scheduledAt.toISOString(),
+          sentAt: item.sentAt?.toISOString() || null,
+          etherealPreviewUrl: item.etherealPreviewUrl || null,
+          errorMessage: item.errorMessage || null,
+        }));
+
+        return {
+          items: mappedItems,
+          total: totalCount,
+          page,
+          limit,
+          totalPages: Math.ceil(totalCount / limit)
+        };
+      } catch (fallbackError) {
+        return { items: [], total: 0, page, limit, totalPages: 0 };
+      }
     }
   }
 }
