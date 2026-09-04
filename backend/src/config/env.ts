@@ -7,6 +7,7 @@ const envSchema = z.object({
   PORT: z.string().default('5000').transform((v) => parseInt(v, 10)),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   DATABASE_URL: z.string(),
+  REDIS_URL: z.string().optional(),
   REDIS_HOST: z.string().default('localhost'),
   REDIS_PORT: z.string().default('6379').transform((v) => parseInt(v, 10)),
   ELASTICSEARCH_NODE: z.string().default('http://localhost:9200'),
