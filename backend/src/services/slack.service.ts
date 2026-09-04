@@ -176,7 +176,7 @@ export class SlackService {
       }
     }
 
-    const formattedDate = options.nextWindowTime.toISOString();
+    const formattedDate = options.nextWindowTime.toLocaleString();
 
     const slackPayload = {
       text: `[Rate Limit Warning] Sender ${options.senderEmail} reached hourly limit of ${options.limit} emails`,
@@ -215,7 +215,7 @@ export class SlackService {
           elements: [
             {
               type: 'mrkdwn',
-              text: 'All remaining emails are safely preserved in BullMQ and will resume dispatching automatically in the next UTC window.',
+              text: 'All remaining emails are safely preserved in BullMQ and will resume dispatching automatically in the next hour window.',
             },
           ],
         },
