@@ -11,29 +11,58 @@ export interface RateCheckResult {
 
 export class RateLimiterService {
   /**
-   * Generates a Redis key partitioned by sender address and UTC hour window.
+   * Generates a Redis key partitioned by sender address and LOCAL hour window.
    * Format: ratelimit:{senderEmail}:{YYYY-MM-DD-HH}
    */
   public getHourWindowKey(senderEmail: string, date: Date = new Date()): string {
     const cleanSender = senderEmail.toLowerCase().trim();
-    // Local time hour slice (YYYY-MM-DD-HH) using server's local timezone
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const hour = String(date.getHours()).padStart(2, '0');
-    const hourBucket = `${year}-${month}-${day}T${hour}`;
+    const tz = process.env.TIMEZONE || 'Asia/Kolkata';
+    
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hour12: false
+    }).formatToParts(date);
+
+    let y, m, d, h;
+    for (const p of parts) {
+      if (p.type === 'year') y = p.value;
+      if (p.type === 'month') m = p.value;
+      if (p.type === 'day') d = p.value;
+      if (p.type === 'hour') h = p.value;
+    }
+    
+    // h can sometimes be "24" depending on Node versions for midnight, replace with 00
+    const cleanHour = h === '24' ? '00' : h;
+    const hourBucket = `${y}-${m}-${d}T${cleanHour}`;
     return `ratelimit:${cleanSender}:${hourBucket}`;
   }
 
   /**
-   * Calculates the Unix epoch timestamp for the start of the next UTC hour window,
+   * Calculates the Unix epoch timestamp for the start of the next LOCAL hour window,
    * plus a 10-second safety buffer and jitter to avoid boundary race conditions.
    */
   public getNextHourWindowEpoch(date: Date = new Date()): number {
-    const nextHour = new Date(date);
-    // Advance to the next local hour, 10 seconds in (buffer for boundary race conditions)
-    nextHour.setHours(nextHour.getHours() + 1, 0, 10, 0);
-    return nextHour.getTime();
+    const tz = process.env.TIMEZONE || 'Asia/Kolkata';
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      minute: 'numeric',
+      second: 'numeric',
+    }).formatToParts(date);
+    
+    let localMinute = 0;
+    let localSecond = 0;
+    for (const p of parts) {
+      if (p.type === 'minute') localMinute = parseInt(p.value, 10);
+      if (p.type === 'second') localSecond = parseInt(p.value, 10);
+    }
+    
+    // Calculate exact milliseconds until the top of the LOCAL hour (minute 0, second 0)
+    const msUntilNextHour = ((59 - localMinute) * 60 + (60 - localSecond)) * 1000;
+    return date.getTime() + msUntilNextHour + 10000; // + 10 seconds buffer
   }
 
   /**
