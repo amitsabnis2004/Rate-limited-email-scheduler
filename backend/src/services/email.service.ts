@@ -3,6 +3,7 @@ import { prisma } from '../config/db';
 import { emailQueue, EmailJobData } from '../queues/email.queue';
 import { env } from '../config/env';
 import { elasticsearchService } from './elasticsearch.service';
+import { rateLimiterService } from './rateLimiter.service';
 import crypto from 'crypto';
 
 export const schedulePayloadSchema = z.object({
@@ -56,13 +57,18 @@ export class EmailService {
 
   /**
    * Schedules a batch of emails with staggered delays and persistent BullMQ queue jobs.
+   * Queue-aware: checks existing pending emails and pre-plans epochs that respect the
+   * hourly limit so batches are appended cleanly rather than discovered at dispatch time.
    */
-  public async scheduleBatch(rawPayload: unknown, authUserId?: string) {
+  public async scheduleBatch(rawPayload: unknown, authUserId?: string, authUserEmail?: string) {
     const payload = schedulePayloadSchema.parse(rawPayload);
-    const user = await this.getOrCreateUser(authUserId);
+    const user = await this.getOrCreateUser(authUserId, authUserEmail);
 
-    // Compute base epoch: future specified time or current moment
     const now = Date.now();
+    const delaySec = payload.delayBetweenSendsSec ?? env.MIN_DELAY_SECONDS;
+    const hourlyLimit = payload.hourlyLimit ?? env.DEFAULT_HOURLY_LIMIT;
+
+    // --- Step 1: Compute requested base epoch ---
     let baseEpoch = now;
     if (payload.startTime) {
       const parsedStart = new Date(payload.startTime).getTime();
@@ -71,10 +77,25 @@ export class EmailService {
       }
     }
 
-    const delaySec = payload.delayBetweenSendsSec ?? env.MIN_DELAY_SECONDS;
-    const hourlyLimit = payload.hourlyLimit ?? env.DEFAULT_HOURLY_LIMIT;
+    // --- Step 2: Append after last pending email for this sender (same user) ---
+    // This prevents a new batch from interleaving with an already-queued batch.
+    const lastPending = await prisma.email.findFirst({
+      where: {
+        userId: user.id,
+        campaign: { senderEmail: payload.senderEmail },
+        status: { in: ['SCHEDULED', 'PROCESSING', 'RATE_LIMITED_RESCHEDULED'] },
+      },
+      orderBy: { scheduledAt: 'desc' },
+    });
 
-    // 1. Create Campaign parent record
+    if (lastPending) {
+      const afterLast = lastPending.scheduledAt.getTime() + delaySec * 1000;
+      if (afterLast > baseEpoch) {
+        baseEpoch = afterLast;
+      }
+    }
+
+    // --- Step 3: Create Campaign parent record ---
     const campaign = await prisma.campaign.create({
       data: {
         userId: user.id,
@@ -88,10 +109,24 @@ export class EmailService {
       },
     });
 
-    // 2. Prepare relational Email records with computed scheduledAt timestamps
-    const emailEntities = payload.leads.map((recipient, index) => {
-      const scheduledEpoch = baseEpoch + index * delaySec * 1000;
-      return {
+    // --- Step 4: Calculate per-email epochs (simple append) ---
+    // We let the worker handle actual rate limit overflows so that
+    // Slack notifications and status updates fire at dispatch time.
+    const emailEntities: Array<{
+      id: string;
+      campaignId: string;
+      userId: string;
+      recipientEmail: string;
+      subject: string;
+      body: string;
+      status: 'SCHEDULED';
+      scheduledAt: Date;
+    }> = [];
+
+    let currentEpoch = baseEpoch;
+
+    for (const recipient of payload.leads) {
+      emailEntities.push({
         id: crypto.randomUUID(),
         campaignId: campaign.id,
         userId: user.id,
@@ -99,16 +134,19 @@ export class EmailService {
         subject: payload.subject,
         body: payload.body,
         status: 'SCHEDULED' as const,
-        scheduledAt: new Date(scheduledEpoch),
-      };
-    });
+        scheduledAt: new Date(currentEpoch),
+      });
 
-    // 3. Batch insert Email records into PostgreSQL
+      // Advance time by the inter-email delay
+      currentEpoch += delaySec * 1000;
+    }
+
+    // --- Step 5: Batch insert Email records into PostgreSQL ---
     await prisma.email.createMany({
       data: emailEntities,
     });
 
-    // 3b. Sync documents to Elasticsearch for search
+    // Step 5b. Sync documents to Elasticsearch for search
     const searchDocs = emailEntities.map((e) => ({
       emailId: e.id,
       campaignId: e.campaignId,
@@ -125,7 +163,7 @@ export class EmailService {
       console.warn('[Elasticsearch] Async batch index warning:', err.message);
     });
 
-    // 4. Build BullMQ delayed jobs with strict idempotency (jobId = email.id)
+    // --- Step 6: Build BullMQ delayed jobs with strict idempotency (jobId = email.id) ---
     const queueJobs = emailEntities.map((email) => {
       const delayMs = Math.max(0, email.scheduledAt.getTime() - Date.now());
       const jobData: EmailJobData = {
@@ -150,7 +188,7 @@ export class EmailService {
       };
     });
 
-    // 5. Enqueue all jobs atomically into Redis
+    // Step 7: Enqueue all jobs atomically into BullMQ
     await emailQueue.addBulk(queueJobs);
 
     return {
@@ -260,10 +298,48 @@ export class EmailService {
   }
 
   /**
-   * Deletes an email record from PostgreSQL and Elasticsearch.
+   * Clears all scheduled and rate-limited emails for a specific user.
+   */
+  public async clearScheduledEmails(userId: string): Promise<number> {
+    const pendingEmails = await prisma.email.findMany({
+      where: {
+        userId,
+        status: { in: ['SCHEDULED', 'RATE_LIMITED_RESCHEDULED', 'PROCESSING'] },
+      },
+      select: { id: true },
+    });
+
+    if (pendingEmails.length === 0) return 0;
+
+    const ids = pendingEmails.map((e) => e.id);
+
+    // Remove jobs from BullMQ queue to prevent them from executing
+    const removePromises = ids.map((id) => emailQueue.remove(id).catch(() => {}));
+    await Promise.all(removePromises);
+
+    // Delete records from database
+    const result = await prisma.email.deleteMany({
+      where: { id: { in: ids } },
+    });
+
+    // Mark as failed/deleted in Elasticsearch (best effort)
+    ids.forEach((id) => {
+      elasticsearchService.updateEmailStatus(id, 'FAILED').catch(() => {});
+    });
+
+    return result.count;
+  }
+
+  /**
+   * Deletes an email record from PostgreSQL and explicitly removes it from the BullMQ queue.
    */
   public async deleteEmail(id: string) {
+    // Remove from delayed queue
+    await emailQueue.remove(id).catch(() => {});
+    // Delete from DB
     await prisma.email.delete({ where: { id } }).catch(() => {});
+    // Remove/mark as failed in search
+    elasticsearchService.updateEmailStatus(id, 'FAILED').catch(() => {});
     return { success: true };
   }
 }

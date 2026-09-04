@@ -16,8 +16,12 @@ export class RateLimiterService {
    */
   public getHourWindowKey(senderEmail: string, date: Date = new Date()): string {
     const cleanSender = senderEmail.toLowerCase().trim();
-    // UTC Hour slice (YYYY-MM-DDTHH)
-    const hourBucket = date.toISOString().slice(0, 13);
+    // Local time hour slice (YYYY-MM-DD-HH) using server's local timezone
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const hour = String(date.getHours()).padStart(2, '0');
+    const hourBucket = `${year}-${month}-${day}T${hour}`;
     return `ratelimit:${cleanSender}:${hourBucket}`;
   }
 
@@ -27,7 +31,8 @@ export class RateLimiterService {
    */
   public getNextHourWindowEpoch(date: Date = new Date()): number {
     const nextHour = new Date(date);
-    nextHour.setUTCHours(nextHour.getUTCHours() + 1, 0, 10, 0); // 10 seconds into next hour
+    // Advance to the next local hour, 10 seconds in (buffer for boundary race conditions)
+    nextHour.setHours(nextHour.getHours() + 1, 0, 10, 0);
     return nextHour.getTime();
   }
 

@@ -48,16 +48,20 @@ export default function DashboardPage() {
     const userId = (session?.user as any)?.id;
     const userEmail = session?.user?.email;
     const userParams = new URLSearchParams();
-    if (userId) userParams.set('userId', userId);
-    if (userEmail) userParams.set('userEmail', userEmail);
-    const userQuery = userParams.toString() ? `&${userParams.toString()}` : '';
+    const params = new URLSearchParams();
+    if (userId) params.set('userId', userId);
+    if (userEmail) params.set('userEmail', userEmail);
 
     try {
       if (!silent) setLoading(true);
+      const slackParams = new URLSearchParams();
+      if (userId) slackParams.set('userId', userId);
+      if (userEmail) slackParams.set('userEmail', userEmail);
+
       const [scheduledRes, sentRes, slackRes] = await Promise.allSettled([
-        api.get(`/emails/scheduled?limit=100${userQuery}`),
-        api.get(`/emails/sent?limit=100${userQuery}`),
-        api.get(`/slack/status${userId ? `?userId=${userId}` : ''}`),
+        api.get(`/emails/scheduled?${params.toString()}`),
+        api.get(`/emails/sent?${params.toString()}`),
+        api.get(`/slack/status?${slackParams.toString()}`),
       ]);
 
       if (scheduledRes.status === 'fulfilled' && scheduledRes.value.data.success) {
@@ -150,7 +154,9 @@ export default function DashboardPage() {
     hourlyLimit: number;
     startTime?: string;
   }) => {
-    const res = await api.post('/emails/schedule', payload);
+    const userId = (session?.user as any)?.id;
+    const userEmail = session?.user?.email;
+    const res = await api.post('/emails/schedule', { ...payload, userId, userEmail });
     if (res.data.success) {
       showToast(`Successfully scheduled ${payload.leads.length} email(s)`);
       setViewMode('list');
@@ -172,6 +178,28 @@ export default function DashboardPage() {
       setSelectedEmail(null);
     } catch (err) {
       showToast('Failed to delete email');
+    }
+  };
+
+  // Clear scheduled emails handler
+  const handleClearScheduled = async () => {
+    if (!confirm('Are you sure you want to cancel and clear all scheduled emails?')) return;
+    try {
+      setLoading(true);
+      const userId = (session?.user as any)?.id;
+      const userEmail = session?.user?.email;
+      const params = new URLSearchParams();
+      if (userId) params.set('userId', userId);
+      if (userEmail) params.set('userEmail', userEmail);
+      
+      const res = await api.delete(`/emails/scheduled/clear?${params.toString()}`);
+      if (res.data.success) {
+        showToast(`Cleared ${res.data.count} scheduled email(s)`);
+        await fetchData();
+      }
+    } catch (err) {
+      showToast('Failed to clear scheduled emails');
+      setLoading(false);
     }
   };
 
@@ -205,7 +233,13 @@ export default function DashboardPage() {
   // Slack connection trigger
   const handleConnectSlack = async () => {
     try {
-      const res = await api.get('/slack/auth');
+      const userId = (session?.user as any)?.id;
+      const userEmail = session?.user?.email;
+      const params = new URLSearchParams();
+      if (userId) params.set('userId', userId);
+      if (userEmail) params.set('userEmail', userEmail);
+
+      const res = await api.get(`/slack/auth?${params.toString()}`);
       if (!res.data.success || !res.data.url) {
         showToast('Slack is not configured — please add credentials to the backend .env');
         return;
@@ -322,27 +356,37 @@ export default function DashboardPage() {
             onDisconnectSlack={handleDisconnectSlack}
           />
 
-          <div className="flex-1 flex flex-col h-screen overflow-hidden">
-            {/* Top Search, Filter, and Compact Pagination Bar */}
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0 gap-4">
-              <SearchBar
-                onSearch={handleSearchWithPageReset}
-                onRefresh={handleManualRefresh}
-                activeFilter={activeFilter}
-                onSelectFilter={handleSelectFilter}
-                loading={loading || searchLoading}
-              />
+            <div className="flex-1 flex flex-col h-screen overflow-hidden">
+              {/* Top Search, Filter, and Compact Pagination Bar */}
+              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0 gap-4">
+                <div className="flex items-center gap-4 flex-1">
+                  <SearchBar
+                    onSearch={handleSearchWithPageReset}
+                    onRefresh={handleManualRefresh}
+                    activeFilter={activeFilter}
+                    onSelectFilter={handleSelectFilter}
+                    loading={loading || searchLoading}
+                  />
+                  {currentTab === 'scheduled' && scheduledEmails.length > 0 && (
+                    <button
+                      onClick={handleClearScheduled}
+                      className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md transition-colors whitespace-nowrap"
+                    >
+                      Clear Queue
+                    </button>
+                  )}
+                </div>
 
-              {/* Compact Top Bar Pagination (Gmail-style < >) */}
-              <Pagination
-                currentPage={currentPage}
-                totalPages={totalPages}
-                totalItems={totalCount}
-                pageSize={pageSize}
-                onPageChange={handlePageChange}
-                compact
-              />
-            </div>
+                {/* Compact Top Bar Pagination (Gmail-style < >) */}
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={totalCount}
+                  pageSize={pageSize}
+                  onPageChange={handlePageChange}
+                  compact
+                />
+              </div>
 
             {/* Email Rows List */}
             <div className="flex-1 overflow-y-auto">
@@ -351,6 +395,7 @@ export default function DashboardPage() {
                 currentTab={currentTab}
                 starredIds={starredEmailIds}
                 onToggleStar={handleToggleStar}
+                onDeleteEmail={handleDeleteEmail}
                 loading={loading}
                 onSelectEmail={(email) => {
                   setSelectedEmail(email);
