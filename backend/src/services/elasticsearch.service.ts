@@ -146,6 +146,8 @@ export class ElasticsearchService {
 
   /**
    * Executes multi-field weighted full-text search with typo tolerance (fuzzy matching).
+   * Short queries (1-2 chars) are handled via prefix matching since Elasticsearch
+   * AUTO fuzziness only activates for terms of 3+ characters.
    */
   public async searchEmails(
     queryText: string,
@@ -164,10 +166,66 @@ export class ElasticsearchService {
     try {
       await this.initEmailIndex();
 
-      const cleanQuery = queryText.trim();
+      const cleanQuery = queryText.trim().toLowerCase();
       if (!cleanQuery) {
         return { items: [], total: 0, page, limit, totalPages: 0 };
       }
+
+      // For very short queries (1-2 chars), prefix matching gives better UX
+      // than fuzzy which requires minimum 3 chars for AUTO fuzziness.
+      const isShortQuery = cleanQuery.length <= 2;
+
+      const shouldClauses: object[] = [
+        // Full fuzzy multi-match for complete/partial words (3+ chars effective)
+        {
+          multi_match: {
+            query: cleanQuery,
+            fields: [
+              'recipientEmail^3',
+              'subject^2',
+              'body^1',
+              'senderEmail^1',
+            ],
+            fuzziness: isShortQuery ? 0 : 'AUTO',
+            operator: 'or',
+            minimum_should_match: 1,
+          },
+        },
+        // Prefix match on keyword fields for instant 1-2 char results
+        {
+          prefix: {
+            'recipientEmail.keyword': {
+              value: cleanQuery,
+              boost: 4,
+            },
+          },
+        },
+        {
+          prefix: {
+            'subject.keyword': {
+              value: cleanQuery,
+              boost: 2,
+            },
+          },
+        },
+        // Wildcard for mid-string partial matching (e.g. typing "lead" matches "second-lead")
+        {
+          wildcard: {
+            'recipientEmail': {
+              value: `*${cleanQuery}*`,
+              boost: 2,
+            },
+          },
+        },
+        {
+          wildcard: {
+            'subject': {
+              value: `*${cleanQuery}*`,
+              boost: 1.5,
+            },
+          },
+        },
+      ];
 
       const response = await elasticsearchClient.search<EmailDocument>({
         index: EMAILS_INDEX_NAME,
@@ -176,22 +234,8 @@ export class ElasticsearchService {
         body: {
           query: {
             bool: {
-              must: [
-                {
-                  multi_match: {
-                    query: cleanQuery,
-                    fields: [
-                      'recipientEmail^3',
-                      'recipientEmail.keyword^4',
-                      'subject^2',
-                      'body^1',
-                      'senderEmail^1',
-                    ],
-                    fuzziness: 'AUTO',
-                    operator: 'or',
-                  },
-                },
-              ],
+              should: shouldClauses,
+              minimum_should_match: 1,
               ...(options.userId
                 ? {
                     filter: [{ term: { userId: options.userId } }],
