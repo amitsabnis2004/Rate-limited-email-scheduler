@@ -79,7 +79,7 @@ export function EmailList({
           {currentTab === 'scheduled'
             ? 'Click Compose to schedule your first batch of outbound emails.'
             : currentTab === 'sent'
-            ? 'Emails will appear here once delivered by the BullMQ worker.'
+            ? 'Emails will appear here once they have been delivered.'
             : 'Emails archived from the preview page will appear here.'}
         </p>
       </div>

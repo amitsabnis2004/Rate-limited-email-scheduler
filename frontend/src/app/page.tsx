@@ -44,12 +44,20 @@ export default function DashboardPage() {
   // `silent` flag prevents setting loading=true on background interval refreshes,
   // avoiding visual flicker that confuses pagination state.
   const fetchData = useCallback(async (silent = false) => {
+    // Build account-scoped query params from the active session
+    const userId = (session?.user as any)?.id;
+    const userEmail = session?.user?.email;
+    const userParams = new URLSearchParams();
+    if (userId) userParams.set('userId', userId);
+    if (userEmail) userParams.set('userEmail', userEmail);
+    const userQuery = userParams.toString() ? `&${userParams.toString()}` : '';
+
     try {
       if (!silent) setLoading(true);
       const [scheduledRes, sentRes, slackRes] = await Promise.allSettled([
-        api.get('/emails/scheduled?limit=100'),
-        api.get('/emails/sent?limit=100'),
-        api.get('/slack/status'),
+        api.get(`/emails/scheduled?limit=100${userQuery}`),
+        api.get(`/emails/sent?limit=100${userQuery}`),
+        api.get(`/slack/status${userId ? `?userId=${userId}` : ''}`),
       ]);
 
       if (scheduledRes.status === 'fulfilled' && scheduledRes.value.data.success) {
@@ -66,7 +74,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [session]);
 
   const handleManualRefresh = async () => {
     await fetchData();
@@ -88,9 +96,15 @@ export default function DashboardPage() {
       return;
     }
 
+    const userId = (session?.user as any)?.id;
+    const userEmail = session?.user?.email;
+    const userParams = new URLSearchParams({ q: trimmed, limit: '100' });
+    if (userId) userParams.set('userId', userId);
+    if (userEmail) userParams.set('userEmail', userEmail);
+
     try {
       setSearchLoading(true);
-      const res = await api.get(`/emails/search?q=${encodeURIComponent(trimmed)}&limit=100`);
+      const res = await api.get(`/emails/search?${userParams.toString()}`);
       if (res.data.success) {
         setSearchResults(res.data.data);
       }
@@ -99,7 +113,7 @@ export default function DashboardPage() {
     } finally {
       setSearchLoading(false);
     }
-  }, []);
+  }, [session]);
 
   // Stable onSearch callback: only reset page when user types an actual query
   const handleSearchWithPageReset = useCallback((q: string) => {
@@ -192,9 +206,11 @@ export default function DashboardPage() {
   const handleConnectSlack = async () => {
     try {
       const res = await api.get('/slack/auth');
-      if (res.data.url) {
-        window.location.href = res.data.url;
+      if (!res.data.success || !res.data.url) {
+        showToast('Slack is not configured — please add credentials to the backend .env');
+        return;
       }
+      window.location.href = res.data.url;
     } catch (err) {
       showToast('Could not initiate Slack OAuth');
     }
@@ -202,7 +218,9 @@ export default function DashboardPage() {
 
   const handleDisconnectSlack = async () => {
     try {
-      await api.post('/slack/disconnect');
+      const userId = (session?.user as any)?.id;
+      const userEmail = session?.user?.email;
+      await api.post('/slack/disconnect', { userId, userEmail });
       setSlackConnected(false);
       showToast('Slack disconnected');
     } catch (err) {

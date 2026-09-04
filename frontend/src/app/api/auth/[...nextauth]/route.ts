@@ -26,7 +26,7 @@ export const authOptions: NextAuthOptions = {
           id: 'user-default-1',
           name: credentials.email.split('@')[0].replace('.', ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
           email: credentials.email,
-          image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces',
+          image: null,
         };
       },
     }),

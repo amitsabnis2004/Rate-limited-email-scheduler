@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Clock, Send, Archive, ChevronDown, LogOut, ExternalLink, MessageSquare } from 'lucide-react';
+import { Clock, Send, Archive, ChevronDown, LogOut, MessageSquare } from 'lucide-react';
 import { signOut, useSession } from 'next-auth/react';
+import { UserAvatar } from '../ui/UserAvatar';
 
 interface SidebarProps {
   currentTab: 'scheduled' | 'sent' | 'archived';
@@ -32,9 +33,7 @@ export function Sidebar({
 
   const userName = session?.user?.name || 'Oliver Brown';
   const userEmail = session?.user?.email || 'oliver.brown@domain.io';
-  const userAvatar =
-    session?.user?.image ||
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces';
+  const userImage = session?.user?.image || null;
 
   return (
     <aside className="w-64 shrink-0 h-screen flex flex-col bg-white border-r border-gray-100 px-4 py-5 select-none">
@@ -53,10 +52,10 @@ export function Sidebar({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {/* User Avatar */}
-            <img
-              src={userAvatar}
-              alt={userName}
-              className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0"
+            <UserAvatar
+              src={userImage}
+              name={userName || userEmail}
+              className="w-9 h-9"
             />
             <div className="flex flex-col min-w-0">
               <span className="text-xs font-semibold text-gray-900 truncate">
@@ -96,16 +95,7 @@ export function Sidebar({
               )}
             </div>
 
-            {/* Live Queue Monitor link */}
-            <a
-              href="http://localhost:5000/admin/queues"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50 transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-gray-400" />
-              <span>Bull-Board Monitor</span>
-            </a>
+
 
             {/* Sign Out Action */}
             <button

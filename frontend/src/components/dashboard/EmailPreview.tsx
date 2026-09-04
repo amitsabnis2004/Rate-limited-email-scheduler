@@ -18,6 +18,7 @@ import {
 import { format } from 'date-fns';
 import { EmailListItem } from './EmailList';
 import { signOut, useSession } from 'next-auth/react';
+import { UserAvatar } from '../ui/UserAvatar';
 
 interface EmailPreviewProps {
   email: EmailListItem;
@@ -95,10 +96,7 @@ export function EmailPreview({
 
   const userName = session?.user?.name || 'Oliver Brown';
   const userEmail = session?.user?.email || 'oliver.brown@domain.io';
-  const avatar =
-    userAvatar ||
-    session?.user?.image ||
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces';
+  const userImage = userAvatar || session?.user?.image || null;
 
   const mockAttachments = [
     {
@@ -176,10 +174,10 @@ export function EmailPreview({
               onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
               className="rounded-full ring-2 ring-transparent hover:ring-emerald-500 transition-all cursor-pointer block"
             >
-              <img
-                src={avatar}
-                alt={userName}
-                className="w-7 h-7 rounded-full object-cover border border-gray-200"
+              <UserAvatar
+                src={userImage}
+                name={userName || userEmail}
+                className="w-7 h-7"
               />
             </button>
 

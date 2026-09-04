@@ -32,8 +32,9 @@ export async function getScheduledEmails(req: Request, res: Response, next: Next
     const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
     const campaignId = req.query.campaignId as string | undefined;
+    const userId = req.query.userId as string | undefined;
 
-    const result = await emailService.getScheduledEmails({ page, limit, campaignId });
+    const result = await emailService.getScheduledEmails({ page, limit, campaignId, userId });
     res.status(200).json({
       success: true,
       data: result.items,
@@ -49,8 +50,9 @@ export async function getSentEmails(req: Request, res: Response, next: NextFunct
     const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
     const campaignId = req.query.campaignId as string | undefined;
+    const userId = req.query.userId as string | undefined;
 
-    const result = await emailService.getSentEmails({ page, limit, campaignId });
+    const result = await emailService.getSentEmails({ page, limit, campaignId, userId });
     res.status(200).json({
       success: true,
       data: result.items,
@@ -66,8 +68,9 @@ export async function searchEmails(req: Request, res: Response, next: NextFuncti
     const q = (req.query.q as string) || '';
     const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
+    const userId = req.query.userId as string | undefined;
 
-    const result = await elasticsearchService.searchEmails(q, { page, limit });
+    const result = await elasticsearchService.searchEmails(q, { page, limit, userId });
     // Map emailId -> id so frontend EmailListItem receives the correct field name
     const items = result.items.map((doc: any) => ({
       ...doc,

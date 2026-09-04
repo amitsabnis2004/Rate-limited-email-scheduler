@@ -28,9 +28,9 @@ export class SlackService {
   /**
    * Generates the Slack OAuth 2.0 authorization URL.
    */
-  public getAuthorizationUrl(userId: string): string {
+  public getAuthorizationUrl(userId: string): string | null {
     if (!env.SLACK_CLIENT_ID || !env.SLACK_REDIRECT_URI) {
-      return `http://localhost:5000/api/slack/mock-connect?userId=${encodeURIComponent(userId)}`;
+      return null;
     }
 
     const rootUrl = 'https://slack.com/oauth/v2/authorize';

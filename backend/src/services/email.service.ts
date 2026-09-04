@@ -22,12 +22,25 @@ export class EmailService {
    * Helper to ensure an authenticated user exists in DB.
    * Uses fallback default tenant if no active session ID is supplied.
    */
-  public async getOrCreateUser(userId?: string): Promise<{ id: string; email: string }> {
+  public async getOrCreateUser(userId?: string, userEmail?: string): Promise<{ id: string; email: string }> {
+    // 1. Try direct lookup by ID first
     if (userId) {
       const user = await prisma.user.findUnique({ where: { id: userId } });
       if (user) return user;
     }
 
+    // 2. Try lookup by email (for credential-login users whose ID isn't in our DB)
+    if (userEmail) {
+      let user = await prisma.user.findUnique({ where: { email: userEmail } });
+      if (!user) {
+        user = await prisma.user.create({
+          data: { email: userEmail, name: userEmail.split('@')[0] },
+        });
+      }
+      return user;
+    }
+
+    // 3. Fallback to a shared demo account
     const defaultEmail = 'demo@reachinbox.ai';
     let user = await prisma.user.findUnique({ where: { email: defaultEmail } });
     if (!user) {
@@ -35,7 +48,6 @@ export class EmailService {
         data: {
           email: defaultEmail,
           name: 'Demo Account',
-          avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=64&h=64&fit=crop&crop=face',
         },
       });
     }
@@ -152,7 +164,7 @@ export class EmailService {
   /**
    * Retrieves paginated scheduled emails.
    */
-  public async getScheduledEmails(options: { page?: number; limit?: number; campaignId?: string }) {
+  public async getScheduledEmails(options: { page?: number; limit?: number; campaignId?: string; userId?: string }) {
     const page = Math.max(1, options.page || 1);
     const limit = Math.min(100, Math.max(1, options.limit || 20));
     const skip = (page - 1) * limit;
@@ -160,6 +172,7 @@ export class EmailService {
     const where = {
       status: { in: ['SCHEDULED' as const, 'PROCESSING' as const, 'RATE_LIMITED_RESCHEDULED' as const] },
       ...(options.campaignId ? { campaignId: options.campaignId } : {}),
+      ...(options.userId ? { userId: options.userId } : {}),
     };
 
     const [total, items] = await Promise.all([
@@ -195,7 +208,7 @@ export class EmailService {
   /**
    * Retrieves paginated sent emails with Ethereal preview links.
    */
-  public async getSentEmails(options: { page?: number; limit?: number; campaignId?: string }) {
+  public async getSentEmails(options: { page?: number; limit?: number; campaignId?: string; userId?: string }) {
     const page = Math.max(1, options.page || 1);
     const limit = Math.min(100, Math.max(1, options.limit || 20));
     const skip = (page - 1) * limit;
@@ -203,6 +216,7 @@ export class EmailService {
     const where = {
       status: { in: ['SENT' as const, 'FAILED' as const] },
       ...(options.campaignId ? { campaignId: options.campaignId } : {}),
+      ...(options.userId ? { userId: options.userId } : {}),
     };
 
     const [total, items] = await Promise.all([
