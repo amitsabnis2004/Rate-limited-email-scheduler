@@ -176,7 +176,11 @@ export class SlackService {
       }
     }
 
-    const formattedDate = options.nextWindowTime.toLocaleString();
+    const formattedDate = options.nextWindowTime.toLocaleString('en-US', {
+      timeZone: process.env.TIMEZONE || 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'long',
+    });
 
     const slackPayload = {
       text: `[Rate Limit Warning] Sender ${options.senderEmail} reached hourly limit of ${options.limit} emails`,
