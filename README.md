@@ -1,4 +1,4 @@
-# 🚀 ReachInbox - Full-Stack Email Job Scheduler
+# Full-Stack Email Job Scheduler
 
 A production-grade distributed email scheduling service and dashboard designed to handle reliable bulk email delivery with precise inter-send delays, persistent scheduling across server restarts, atomic distributed hourly rate limiting, Slack notifications, and full-text search via Elasticsearch.
 
